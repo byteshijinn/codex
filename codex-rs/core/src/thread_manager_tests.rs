@@ -27,6 +27,10 @@ use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use core_test_support::responses::mount_models_once;
 use pretty_assertions::assert_eq;
+#[cfg(windows)]
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 use std::time::Duration;
 use tempfile::tempdir;
 use wiremock::MockServer;
@@ -52,6 +56,14 @@ fn assistant_msg(text: &str) -> ResponseItem {
         }],
         phase: None,
     }
+}
+
+#[cfg(windows)]
+fn alternate_windows_path_spelling(path: &Path) -> PathBuf {
+    let path = path.display().to_string();
+    path.strip_prefix(r"\\?\")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!(r"\\?\{path}")))
 }
 
 fn contextual_user_interrupted_marker() -> ResponseItem {
@@ -675,6 +687,12 @@ async fn resume_active_thread_from_rollout_returns_running_thread() {
         .thread
         .rollout_path()
         .expect("source rollout path should exist");
+    #[cfg(windows)]
+    let rollout_path = {
+        let alternate = alternate_windows_path_spelling(&rollout_path);
+        assert_ne!(alternate, rollout_path);
+        alternate
+    };
 
     let resumed = manager
         .resume_thread_from_rollout(

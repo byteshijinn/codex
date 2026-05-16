@@ -107,6 +107,14 @@ fn normalized_existing_path(path: impl AsRef<Path>) -> Result<PathBuf> {
     Ok(AbsolutePathBuf::from_absolute_path(path.as_ref().canonicalize()?)?.into_path_buf())
 }
 
+#[cfg(windows)]
+fn alternate_windows_path_spelling(path: &Path) -> PathBuf {
+    let path = path.display().to_string();
+    path.strip_prefix(r"\\?\")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!(r"\\?\{path}")))
+}
+
 async fn wait_for_responses_request_count(
     server: &wiremock::MockServer,
     expected_count: usize,
@@ -2172,10 +2180,20 @@ async fn thread_resume_uses_path_over_thread_id_when_thread_is_running() -> Resu
         stale_resume_err.error.message
     );
 
+    let active_thread_path = thread.path.clone().expect("thread path");
+    #[cfg(windows)]
+    let resume_thread_path = {
+        let alternate = alternate_windows_path_spelling(&active_thread_path);
+        assert_ne!(alternate, active_thread_path);
+        alternate
+    };
+    #[cfg(not(windows))]
+    let resume_thread_path = active_thread_path;
+
     let resume_by_path_id = primary
         .send_thread_resume_request(ThreadResumeParams {
             thread_id: other_thread_id.clone(),
-            path: thread.path,
+            path: Some(resume_thread_path),
             ..Default::default()
         })
         .await?;
