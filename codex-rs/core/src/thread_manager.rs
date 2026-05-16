@@ -1171,13 +1171,22 @@ impl ThreadManagerState {
             let mut threads = self.threads.write().await;
             if let Some(thread) = threads.get(&resumed.conversation_id).cloned() {
                 if thread.is_running() {
-                    if let Some(requested_rollout_path) = resumed.rollout_path.as_deref()
-                        && thread.rollout_path().as_deref() != Some(requested_rollout_path)
-                    {
-                        return Err(CodexErr::InvalidRequest(format!(
-                            "thread {} is already running with a different rollout path",
-                            resumed.conversation_id
-                        )));
+                    if let Some(requested_rollout_path) = resumed.rollout_path.as_deref() {
+                        let active_rollout_path = thread.rollout_path();
+                        // Stored rollout reads may be canonicalized to \\?\C:\... on Windows,
+                        // while callers can rejoin the same file with the ordinary C:\... spelling.
+                        let paths_match = active_rollout_path.as_deref().is_some_and(|active| {
+                            crate::path_utils::paths_match_after_normalization(
+                                active,
+                                requested_rollout_path,
+                            )
+                        });
+                        if !paths_match {
+                            return Err(CodexErr::InvalidRequest(format!(
+                                "thread {} is already running with a different rollout path",
+                                resumed.conversation_id
+                            )));
+                        }
                     }
                     return Ok(NewThread {
                         thread_id: resumed.conversation_id,

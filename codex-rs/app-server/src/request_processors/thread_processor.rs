@@ -2643,8 +2643,11 @@ impl ThreadRequestProcessor {
                 if let (Some(requested_path), Some(active_path)) = (
                     params.path.as_ref(),
                     existing_thread.rollout_path().as_ref(),
-                ) && requested_path != active_path
+                ) && !path_utils::paths_match_after_normalization(requested_path, active_path)
                 {
+                    // read_thread_by_rollout_path canonicalizes through std::fs::canonicalize,
+                    // which can produce \\?\C:\... on Windows. App clients may send the same
+                    // file as C:\..., so stale-path detection compares filesystem identity.
                     return Err(invalid_request(format!(
                         "cannot resume running thread {existing_thread_id} with stale path: requested `{}`, active `{}`",
                         requested_path.display(),
